@@ -1,8 +1,17 @@
-# Peasoup
+# Peasoup annealing extension
 
-This modified distribution adds parallel-chain annealed searches to
-[upstream Peasoup](https://github.com/ewanbarr/peasoup), using the
+Peasoup is the original project developed by Ewan Barr and contributors.
+This repository adds a parallel-chain annealing search to
+[Peasoup](https://github.com/ewanbarr/peasoup), building on the
 [vishnubk/peasoup](https://github.com/vishnubk/peasoup) time-domain search code.
+
+## How to cite
+
+- **Peasoup:** If you use Peasoup, cite the original
+  [ewanbarr/peasoup repository](https://github.com/ewanbarr/peasoup).
+- **Annealing extension:** If you use the parallel-chain annealing search
+  (`--anneal_search`), also cite
+  [OramMC/peasoup-anneal](https://github.com/OramMC/peasoup-anneal).
 
 **Peasoup** is a fast, GPU-accelerated time-domain pulsar search pipeline designed to discover compact binary pulsars in high time resolution radio observations. It operates on filterbank files and outputs XML files of candidate detections. It uses the [`dedisp`](https://github.com/vishnubk/dedisp) library (originally written by [`Ben Barsdell`](https://github.com/benbarsdell)) to perform incoherent dedispersion.
 
@@ -439,6 +448,6 @@ These numbers are useful baselines when estimating total search runtime. Actual 
 
 ## Acknowledgements
 
-Peasoup was developed by Ewan Barr with contributions from Vishnu, Vivek, Prajwal, Yunpeng, and Jiri. It has been used to discover over 200 pulsars. If you use Peasoup in your research, please cite this repository.
+Peasoup was developed by Ewan Barr with contributions from Vishnu, Vivek, Prajwal, Yunpeng, and Jiri. It has been used to discover over 200 pulsars. See [How to cite](#how-to-cite) for the original project and the annealing extension.
 
 
