@@ -1,0 +1,59 @@
+--- a/include/transforms/annealed_search.hpp
++++ b/include/transforms/annealed_search.hpp
+@@ -60,6 +60,9 @@
+ };
+ 
+ class AnnealedSearch {
++public:
++  bool pilot_phase = false;
++  double pilot_width = 0.05;
+   static constexpr double two_pi = 6.28318530717958647692;
+   AnnealConfig config;
+   std::mt19937_64 rng;
+@@ -145,7 +148,7 @@
+       if (config.mode == AnnealMode::Orbit) {
+         proposal.n += 0.05 * (b.n_max - b.n_min) * normal(rng);
+         proposal.a1 += 0.05 * (b.a1_max - b.a1_min) * normal(rng);
+-        proposal.phi += 0.05 * two_pi * normal(rng);
++        proposal.phi += pilot_width * two_pi * normal(rng);
+       } else {
+         proposal.acc += 0.05 * (b.acc_max - b.acc_min) * normal(rng);
+         if (config.mode == AnnealMode::Jerk)
+@@ -235,6 +238,10 @@
+ 
+     double temperature_start = 1.0;
+     for (int generation = 1; generation <= config.iterations; ++generation) {
++      if (pilot_phase) {
++        const double u=double(generation-1)/std::max(1,config.iterations-1);
++        pilot_width = 0.05 * std::pow(0.1,std::max(0.0,(u-0.2)/0.8));
++      }
+       std::vector<CircularOrbit> proposals(chains.size());
+       const auto proposal_start = profile_cpu ? Clock::now() : Clock::time_point{};
+       for (std::size_t i = 0; i < chains.size(); ++i)
+--- a/src/pipeline_multi.cu
++++ b/src/pipeline_multi.cu
+@@ -46,6 +46,7 @@
+ #include <thrust/extrema.h>
+ 
+ 
++#include "pilot.hpp"
+ typedef float DedispOutputType;
+ 
+ AnnealConfig make_anneal_config(const CmdLineOptions& args) {
+@@ -620,6 +621,16 @@
+       }
+       return result;
+     };
++    if (std::getenv("PILOT_REPS")) {
++      if (args.anneal_profile_steps || !args.anneal_score_only || config.mode!=AnnealMode::Orbit)
++        throw std::runtime_error("Pilot requires orbit score-only with no profiling");
++      trace.close();
++      timing.close();
++      std::remove((args.outdir+"/anneal_trace.csv").c_str());
++      std::remove((args.outdir+"/anneal_generation_times.csv").c_str());
++      pilot::experiment(config,evaluate,args.outdir,std::stoi(std::getenv("PILOT_REPS")));
++      return;
++    }
+     auto record = [&](int generation, std::size_t chain_id,
+                       const CircularOrbit& proposal, const TemplateScore& proposal_score,
+                       bool accepted, const CircularOrbit& current,

@@ -5,6 +5,12 @@ This repository adds a parallel-chain annealing search to
 [Peasoup](https://github.com/ewanbarr/peasoup), building on the
 [vishnubk/peasoup](https://github.com/vishnubk/peasoup) time-domain search code.
 
+## Research archive
+
+[Experimental search drivers and mask checks](experiments/README.md)
+are opt-in. The normal build uses the existing annealing and GPU search code.
+For the archived catalog conversion, verify the observatory coordinates before use.
+
 ## How to cite
 
 - **Peasoup:** If you use Peasoup, cite the original
@@ -347,6 +353,31 @@ templates. Choose widths to cover the observed spread and allow for FFT bin
 rounding, then compare a masked and unmasked run with otherwise identical
 inputs. Pilot results are added to the mask file by the operator before a
 fresh search.
+
+For the Terzan 5 catalog workbook, `tools/ter5_frequency_mask.py` generates
+the mask and an audit CSV. It reads the spin period and full-orbit velocity
+bound from the catalog, so it does not require the orbital phase at the
+observation date. For sources without orbital parameters it uses the median
+bound of the catalog binaries as a starting width. It adds three FFT bins
+and 10% of the starting width for other sources. For A, C and N it uses a
+50% margin, a floor of 0.025 Hz and four physical harmonics, including their
+folded aliases. The `--dm` filter applies to other sources only.
+
+`--tstart-mjd` uses the segment start (UTC MJD) and its duration to estimate
+the FAST topocentric center. If the start is omitted, the script keeps the
+catalog center and adds a conservative allowance for the observer's motion
+instead. Set `PYTHON` to the absolute path of the Python interpreter in
+your environment. Example:
+
+```bash
+"$PYTHON" tools/ter5_frequency_mask.py pulsar_list_Ter5.xlsx \
+  --tstart-mjd 60786.06539045983 --fft-seconds 1284.4762 --dm 238.47 \
+  --output known.txt
+```
+
+Use `--strong-only` for the three bright sources or `--exclude J1748-2446ae`
+to leave a known target available for a recovery test. The script requires
+`openpyxl` and, for the topocentric conversion, `astropy`.
 
 For example, set `FIL` to your filterbank and `DM_FILE` to a file containing
 the single DM. This pilot tests a source expected near 115.4 Hz. Replace

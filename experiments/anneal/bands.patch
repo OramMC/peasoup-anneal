@@ -1,0 +1,22 @@
+--- a/include/transforms/peakfinder.hpp
++++ b/include/transforms/peakfinder.hpp
+@@ -138,6 +138,9 @@
+   }
+ 
+ public:
++  // All input mask rows have explicit harmonic counts, so the same
++  // per-level mask is valid for all trial windows in this experiment.
++  void test_limits(float lo,float hi) {min_freq=lo;max_freq=hi;}
+   PeakFinder(float threshold, float min_freq, float max_freq,
+              unsigned int size, int min_gap=30)
+     : PeakFinder(threshold, min_freq, max_freq, size, min_gap, {}) {}
+--- a/src/pipeline_multi.cu
++++ b/src/pipeline_multi.cu
+@@ -607,6 +607,7 @@
+         profiler->finish_gpu_stages();
+       }
+       const auto peak_start = profiler ? Clock::now() : Clock::time_point{};
++      if(std::getenv("PILOT_REPS")) cand_finder.test_limits(pilot::low,pilot::high);
+       TemplateScore result = cand_finder.find_max(d_pspec, sums);
+       if (profiler) {
+         auto& stage = stage_timings[current_generation];

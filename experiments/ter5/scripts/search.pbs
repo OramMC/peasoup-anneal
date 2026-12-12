@@ -1,0 +1,56 @@
+#!/bin/bash
+#PBS -N mask170
+#PBS -l select=1:ncpus=2:ngpus=1:mem=20gb
+#PBS -l walltime=01:30:00
+#PBS -j oe
+set -euo pipefail
+umask 027
+ulimit -c 0
+root="${EXPERIMENT_ROOT:?Set EXPERIMENT_ROOT to the absolute experiments/ter5 directory}"
+old="${PEASOUP_BIN:?Set PEASOUP_BIN to the absolute binary path}"
+cd "$root"
+mkdir -p runs logs
+exec > "logs/$PBS_JOBID.log" 2>&1
+echo "job=$PBS_JOBID host=$(hostname) inherited=${CUDA_VISIBLE_DEVICES-unset} gpufile=${PBS_GPUFILE-unset}"
+qstat -f "$PBS_JOBID" | grep -E 'ncpus|ngpus|exec_vnode|exec_host' || true
+nvidia-smi --query-gpu=index,uuid,memory.used,utilization.gpu --format=csv,noheader,nounits >"logs/$PBS_JOBID.before"
+cat "logs/$PBS_JOBID.before"
+uuid="${CUDA_VISIBLE_DEVICES:?Set the allocated GPU before starting this single-device job}"
+[[ "$uuid" != *,* ]] || exit 4
+echo "using $uuid"
+sha256sum "$old"
+run_dir="runs/${PBS_JOBID}"
+mkdir "$run_dir"
+verify() {
+  grep -q '^all done' "$1/peasoup.log"
+  grep 'Peasoup CUDA device' "$1/peasoup.log"
+  if [[ "$uuid" == GPU-* ]]; then grep -Fq "UUID=$uuid" "$1/peasoup.log"; fi
+}
+unset PILOT_REPS
+list="inputs/${PLAN:-base}.tsv"
+cp "$list" "$run_dir/plan.tsv"
+while read -r key domain mask seed chains generations levels;do
+  folder="$root/inputs/$key"
+  out="$root/$run_dir/${key}_${domain}_${mask}_${seed}_${chains}_${generations}_${levels}"
+  mkdir "$out"
+  read -r -a limits < "$folder/$domain.txt"
+  input=$(cat "$folder/input.txt")
+  [[ -r "$input" ]]
+  [[ $(grep -c '^[0-9].*harmonics=' "$folder/$mask.txt") -eq 49 ]]
+  cmd=("$old" -i "$input" --start_sample 0 --fft_size 33554432 --min_freq 1 --max_freq 1000
+       --ram_limit_gb 16 -t 1 -n "$levels" --single_precision_harmonic_sums --dm_file "$folder/dm.txt"
+       --frequency_mask_file "$folder/$mask.txt" --anneal_search --anneal_score_only --anneal_init stratified
+       --anneal_mode orbit "${limits[@]}" --anneal_chains "$chains" --anneal_iterations "$((generations-1))"
+       --anneal_seed "$seed" -o "$out")
+  printf '%q ' "${cmd[@]}" >"$out/command.sh"
+  sha256sum "$folder/$mask.txt" > "$out/mask.sha256"
+  echo "START $(basename "$out") $(date -Is)"
+  "${cmd[@]}" >"$out/peasoup.log" 2>&1 < /dev/null || { tail -20 "$out/peasoup.log";exit 6; }
+  verify "$out"
+  grep -q 'Segment start sample: 0, Segment end sample: 33554432' "$out/peasoup.log"
+  [[ $(wc -l <"$out/anneal_trace.csv") == $((chains*generations+1)) ]]
+  gzip -1 "$out/anneal_trace.csv"
+  echo "DONE $(basename "$out") $(tail -1 "$out/anneal_global_best.csv") $(date -Is)"
+done < "$run_dir/plan.tsv"
+nvidia-smi --query-gpu=index,uuid,memory.used,utilization.gpu --format=csv,noheader,nounits > "logs/$PBS_JOBID.after"
+echo ALL_COMPLETE

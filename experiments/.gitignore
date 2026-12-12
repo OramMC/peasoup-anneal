@@ -1,0 +1,14 @@
+**/inputs/
+**/runs/
+**/logs/
+**/reports/
+**/checks/
+**/__pycache__/
+*.pdf
+*.png
+*.fil
+*.xlsx
+*.csv
+*.tsv
+*.o[0-9]*
+*.e[0-9]*

@@ -1,0 +1,14 @@
+{
+  "version": "ter5-mask-v1",
+  "expected_catalog_rows": 49,
+  "physical_harmonics_default": 1,
+  "overrides": {
+    "J1748-2446A": {"harmonics": 12, "half_width_hz": 0.040},
+    "J1748-2446C": {"harmonics": 8},
+    "J1748-2446N": {"harmonics": 12, "half_width_hz": 0.085},
+    "J1748-2446E": {"harmonics": 1},
+    "J1748-2446F": {"harmonics": 2, "half_width_hz": 0.055},
+    "J1748-2446I": {"harmonics": 3, "half_width_hz": 0.040},
+    "J1748-2446M": {"harmonics": 1, "half_width_hz": 0.125}
+  }
+}
