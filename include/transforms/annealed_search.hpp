@@ -7,6 +7,7 @@
 #include <limits>
 #include <numeric>
 #include <random>
+#include <set>
 #include <stdexcept>
 #include <vector>
 
@@ -49,6 +50,23 @@ struct AnnealConfig {
   AnnealMode mode = AnnealMode::Orbit;
   double cooling_power = 1.0;
   AnnealInitialization initialization = AnnealInitialization::Random;
+  // Gaussian standard deviations as fractions of each parameter's full range.
+  double step = 0.05;
+  int explore_chains = 0;
+  int refine_chains = 0;
+  double explore_step = 0.15;
+  double refine_step = 0.005;
+  double refine_start = 0.5;
+  double refine_separation_hz = 0.010;
+
+  bool mixed() const { return explore_chains != 0 || refine_chains != 0; }
+};
+
+struct AnnealMove {
+  enum Kind { Initial = 0, Local = 1, Difference = 2, Explore = 3, Refine = 4 };
+  Kind kind;
+  double sigma;  // Fractional Gaussian width, or jitter for a difference move.
+  std::size_t center;  // Refine uses this chain's previous best, others its current.
 };
 
 struct AnnealChain {
@@ -65,6 +83,7 @@ class AnnealedSearch {
   std::mt19937_64 rng;
   std::uniform_real_distribution<double> unit{0.0, 1.0};
   std::normal_distribution<double> normal{0.0, 1.0};
+  std::vector<AnnealMove> moves;
 
   static double reflect(double value, double low, double high) {
     const double width = high - low;
@@ -116,11 +135,41 @@ class AnnealedSearch {
     }
   }
 
-  CircularOrbit propose(std::size_t index,
-                        const std::vector<AnnealChain>& snapshot) {
+  // Choose distinct peaks only from completed generations. Ties favor lower IDs.
+  std::vector<std::size_t> refinement_centers(const std::vector<AnnealChain>& chains) const {
+    std::vector<std::size_t> ranked, selected;
+    for (std::size_t i = 0; i < chains.size(); ++i) {
+      const auto& score = chains[i].best_score;
+      if (score.valid() && std::isfinite(score.frequency) && score.frequency > 0)
+        ranked.push_back(i);
+    }
+    std::stable_sort(ranked.begin(), ranked.end(), [&](std::size_t i, std::size_t j) {
+      return chains[i].best_score.snr > chains[j].best_score.snr;
+    });
+    std::set<double> frequencies;
+    for (auto i : ranked) {
+      const double f = chains[i].best_score.frequency;
+      auto it = frequencies.lower_bound(f - config.refine_separation_hz);
+      if (it != frequencies.end() && *it <= f + config.refine_separation_hz) continue;
+      frequencies.insert(f);
+      selected.push_back(i);
+      if (selected.size() == static_cast<std::size_t>(config.refine_chains)) break;
+    }
+    return selected;
+  }
+
+  CircularOrbit propose(std::size_t index, const std::vector<AnnealChain>& snapshot,
+                        bool split, const std::vector<std::size_t>& centers,
+                        double fine_sigma) {
     const auto& b = config.bounds;
-    CircularOrbit proposal = snapshot[index].current;
-    if (snapshot.size() >= 3 && unit(rng) < 0.30) {
+    const auto first_fine = snapshot.size() - config.refine_chains;
+    const bool refine = index >= first_fine && index - first_fine < centers.size();
+    const bool explore = split && index < static_cast<std::size_t>(config.explore_chains);
+    const auto center = refine ? centers[index - first_fine] : index;
+    CircularOrbit proposal = refine ? snapshot[center].best : snapshot[index].current;
+    // Unassigned refiners keep exploring with the ordinary kernel.
+    if (!refine && snapshot.size() >= 3 && unit(rng) < 0.30) {
+      moves[index] = {AnnealMove::Difference, 0.01, index};
       std::uniform_int_distribution<std::size_t> pick(0, snapshot.size() - 1);
       std::size_t first, second;
       do { first = pick(rng); } while (first == index);
@@ -142,14 +191,17 @@ class AnnealedSearch {
               0.01 * (b.jerk_max - b.jerk_min) * normal(rng);
       }
     } else {
+      const double sigma = refine ? fine_sigma : explore ? config.explore_step : config.step;
+      moves[index] = {refine ? AnnealMove::Refine : explore ? AnnealMove::Explore :
+                      AnnealMove::Local, sigma, center};
       if (config.mode == AnnealMode::Orbit) {
-        proposal.n += 0.05 * (b.n_max - b.n_min) * normal(rng);
-        proposal.a1 += 0.05 * (b.a1_max - b.a1_min) * normal(rng);
-        proposal.phi += 0.05 * two_pi * normal(rng);
+        proposal.n += sigma * (b.n_max - b.n_min) * normal(rng);
+        proposal.a1 += sigma * (b.a1_max - b.a1_min) * normal(rng);
+        proposal.phi += sigma * two_pi * normal(rng);
       } else {
-        proposal.acc += 0.05 * (b.acc_max - b.acc_min) * normal(rng);
+        proposal.acc += sigma * (b.acc_max - b.acc_min) * normal(rng);
         if (config.mode == AnnealMode::Jerk)
-          proposal.jerk += 0.05 * (b.jerk_max - b.jerk_min) * normal(rng);
+          proposal.jerk += sigma * (b.jerk_max - b.jerk_min) * normal(rng);
       }
     }
     if (config.mode == AnnealMode::Orbit) {
@@ -180,9 +232,22 @@ class AnnealedSearch {
   }
 
 public:
+  const AnnealMove& move(std::size_t index) const { return moves.at(index); }
+
   explicit AnnealedSearch(AnnealConfig settings)
       : config(settings), rng(settings.seed) {
     const auto& b = config.bounds;
+    if (config.chains < 1 || config.explore_chains < 0 || config.refine_chains < 0 ||
+        config.explore_chains > config.chains - config.refine_chains)
+      throw std::invalid_argument("Mixed chain counts must be nonnegative and fit within --anneal_chains");
+    auto width = [](double v) { return v > 0.0 && v <= 1.0; };
+    if (!width(config.step) || !width(config.explore_step) || !width(config.refine_step) ||
+        (config.explore_chains && config.explore_step < config.step) ||
+        (config.refine_chains && config.refine_step > config.step))
+      throw std::invalid_argument("Use fractional widths in (0,1] with refine_step <= step <= explore_step for active groups");
+    if (!(config.refine_start >= 0 && config.refine_start < 1) ||
+        !std::isfinite(config.refine_separation_hz) || config.refine_separation_hz < 0)
+      throw std::invalid_argument("Use --anneal_refine_start in [0,1) and finite nonnegative --anneal_refine_separation_hz");
     // Zero update rounds are useful as an equal-budget random-search control.
     if (config.chains < 1 || config.iterations < 0 ||
         !std::isfinite(config.final_temperature_ratio) ||
@@ -217,6 +282,7 @@ public:
       return std::chrono::duration<double>(Clock::now() - start).count();
     };
     std::vector<AnnealChain> chains(config.chains);
+    moves.resize(chains.size());
     const auto initial_proposal_start = profile_cpu ? Clock::now() : Clock::time_point{};
     initialize(chains);
     const double initial_proposal_seconds = profile_cpu
@@ -228,6 +294,7 @@ public:
     }
     for (std::size_t i = 0; i < chains.size(); ++i) {
       const auto& c = chains[i];
+      moves[i] = {AnnealMove::Initial, 0.0, i};
       record(0, i, c.current, c.current_score, true,
              c.current, c.current_score, c.best, c.best_score, 0.0);
     }
@@ -237,16 +304,24 @@ public:
     for (int generation = 1; generation <= config.iterations; ++generation) {
       std::vector<CircularOrbit> proposals(chains.size());
       const auto proposal_start = profile_cpu ? Clock::now() : Clock::time_point{};
+      // Keep generation 1 common for paired initial-temperature calibration.
+      const double fraction = config.iterations == 1 ? 0.0 :
+          static_cast<double>(generation - 1) / (config.iterations - 1);
+      std::vector<std::size_t> centers;
+      double fine_sigma = config.step;
+      if (config.refine_chains && fraction > config.refine_start) {
+        centers = refinement_centers(chains);
+        const double progress = (fraction - config.refine_start) / (1.0 - config.refine_start);
+        fine_sigma = config.step * std::pow(config.refine_step / config.step, progress);
+      }
       for (std::size_t i = 0; i < chains.size(); ++i)
-        proposals[i] = propose(i, chains);
+        proposals[i] = propose(i, chains, generation > 1, centers, fine_sigma);
       const double proposal_seconds = profile_cpu ? seconds_since(proposal_start) : 0.0;
       std::vector<TemplateScore> scores(chains.size());
       for (std::size_t i = 0; i < chains.size(); ++i)
         scores[i] = evaluate(proposals[i]);
 
       if (generation == 1) temperature_start = initial_temperature(chains, scores);
-      const double fraction = config.iterations == 1 ? 0.0 :
-          static_cast<double>(generation - 1) / (config.iterations - 1);
       const double temperature = temperature_start *
           std::pow(config.final_temperature_ratio,
                    std::pow(fraction, config.cooling_power));

@@ -10,6 +10,10 @@ int main() {
       "--anneal_chains", "12", "--anneal_iterations", "25",
       "--anneal_seed", "2026", "--anneal_final_temperature_ratio", "0.4",
       "--anneal_cooling_power", "2", "--anneal_init", "stratified",
+      "--anneal_step", "0.07", "--anneal_explore_chains", "2",
+      "--anneal_refine_chains", "4", "--anneal_explore_step", "0.25",
+      "--anneal_refine_step", "0.001", "--anneal_refine_start", "0.6",
+      "--anneal_refine_separation_hz", "0.03",
       "--anneal_mode", "jerk", "--anneal_acc_min", "-50",
       "--anneal_acc_max", "50", "--anneal_jerk_min", "-0.1",
       "--anneal_jerk_max", "0.1",
@@ -32,6 +36,10 @@ int main() {
   assert(args.anneal_seed == 2026);
   assert(args.anneal_final_temperature_ratio == 0.4);
   assert(args.anneal_cooling_power == 2.0);
+  assert(args.anneal_step == 0.07 && args.anneal_explore_chains == 2);
+  assert(args.anneal_refine_chains == 4 && args.anneal_explore_step == 0.25);
+  assert(args.anneal_refine_step == 0.001 && args.anneal_refine_start == 0.6);
+  assert(args.anneal_refine_separation_hz == 0.03);
   assert(args.anneal_init == "stratified");
   assert(args.anneal_mode == "jerk");
   assert(args.anneal_acc_min == -50.0 && args.anneal_acc_max == 50.0);
@@ -50,6 +58,13 @@ int main() {
   assert(!regular_args.anneal_profile_steps);
   assert(regular_args.anneal_final_temperature_ratio == 0.05);
   assert(regular_args.anneal_cooling_power == 1.0);
+  assert(regular_args.anneal_step == 0.05);
+  assert(regular_args.anneal_explore_chains == 0);
+  assert(regular_args.anneal_refine_chains == 0);
+  assert(regular_args.anneal_explore_step == 0.15);
+  assert(regular_args.anneal_refine_step == 0.005);
+  assert(regular_args.anneal_refine_start == 0.5);
+  assert(regular_args.anneal_refine_separation_hz == 0.010);
   assert(regular_args.anneal_init == "random");
   assert(regular_args.anneal_mode == "orbit");
 }

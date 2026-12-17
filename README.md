@@ -19,6 +19,46 @@ This repository adds a parallel-chain annealing search to
 
 ---
 
+## Multiscale X search preset
+
+[Multiscale X](examples/multiscale_x.args) is the selected preset for the
+first circular-orbit survey. It leaves the CLI defaults unchanged.
+Each DM run evaluates 500 chains × 400 generations including initialization
+(200,000 templates). After a shared first update for temperature calibration,
+400 chains use a local Gaussian width of 5% of each coordinate range and
+100 use 15%. Both groups retain 30% cross-chain difference proposals.
+Local widths stay fixed. Temperature falls geometrically to 5% of the initial
+value. Dedicated refinement chains are disabled.
+
+From the repository root, set `FIL` and `DM_FILE` to a filterbank and a
+single-value DM file. For this Terzan 5 example, set `PYTHON` to your Python
+interpreter, `CATALOG` to the source spreadsheet and `MJD` to the segment
+start in UTC MJD. The example assumes 0.000306242990654 s per sample, a
+180–400 min orbital period and 0.02–0.15 light seconds in projected radius.
+Update the mask duration, epoch and bounds for your data.
+
+```bash
+read -r -a preset < examples/multiscale_x.args
+limits=(--anneal_n_min 0.0002617993877991494 --anneal_n_max 0.0005817764173314432
+        --anneal_a1_min 0.02 --anneal_a1_max 0.15)
+mkdir -p x_run
+printf '%s ' "${limits[@]}" > x_run/bounds.txt
+"$PYTHON" tools/make_fixed_mask.py "$CATALOG" --tstart-mjd "$MJD" \
+  --fft-seconds 10275.809605376278 --bounds-file x_run/bounds.txt \
+  --trial-harmonics --output x_run/known.txt
+bin/peasoup -i "$FIL" --dm_file "$DM_FILE" -t 1 --ram_limit_gb 16 \
+  --start_sample 0 --fft_size 33554432 --min_freq 1 --max_freq 1000 \
+  -n 2 --single_precision_harmonic_sums --anneal_seed 2026121701 \
+  --frequency_mask_file x_run/known.txt "${limits[@]}" "${preset[@]}" -o x_run
+```
+
+For a known-source recovery test, add `--target J1748-2446ae` to the mask
+generator to leave that pulsar visible. The score-only trace stores one
+winning frequency per template. Different frequencies can be ranked across
+templates. Follow up candidates by folding. In four observations with two
+seeds each, X and the 200-chain baseline both placed the target first
+in 7 of 8 searches. This small comparison does not establish superior sensitivity.
+
 ## Table of Contents
 
 * [New Features](#new-features-in-the-latest-version)
@@ -312,8 +352,8 @@ With progress `u` between the first and last updates, the schedule is
 `--anneal_final_temperature_ratio` sets the endpoint (default `0.05`);
 `--anneal_cooling_power` sets the shape (default `1`). A power greater
 than 1 keeps the temperature higher in the middle of the run. Neither
-parameter changes the proposal width. Local proposals use a standard
-deviation of 5% of each search range.
+parameter changes the proposal width. By default, local proposals use a
+standard deviation of 5% of each search range.
 
 `--anneal_init random` draws walkers independently and uniformly.
 `--anneal_init stratified` places one walker in each equally sized stratum
@@ -322,6 +362,57 @@ independently for each axis. This gives broader marginal coverage at the
 same initialization budget, without laying down a full Cartesian grid.
 For targeted follow-up, give narrower bounds around the parameters of
 interest. Use separate wide-bound runs for blind comparisons.
+
+### Optional mixed proposal widths
+
+For orbit, acc and jerk, `--anneal_step` sets the ordinary Gaussian
+standard deviation as a fraction of each full parameter range (default
+`0.05`). Orbital period is sampled in angular frequency, with phase
+wrapping over 2π. Both special groups default to zero chains. Leaving
+them off keeps the original proposal schedule and trace columns.
+
+To try 40 wide, 120 ordinary and 40 refinement chains, replace the chain
+count and iteration options in an annealed-search command with
+
+```bash
+--anneal_chains 200 --anneal_iterations 999 \
+--anneal_step 0.05 --anneal_explore_chains 40 --anneal_explore_step 0.15 \
+--anneal_refine_chains 40 --anneal_refine_start 0.5 \
+--anneal_refine_step 0.005 --anneal_refine_separation_hz 0.010
+```
+
+This still evaluates 200,000 templates including initialization. The first
+update uses ordinary proposals for every chain to estimate the initial
+temperature. Starting at update two, the first 40 chains take wider local
+steps. Both ordinary and wide chains keep the 30% difference proposal
+when at least three chains are available.
+
+At progress `u > s`, with `s = --anneal_refine_start`, the last 40 chains
+propose around the strongest distinct peaks among the previous generation's
+per-chain historical bests. Rank by descending S/N, break ties by chain ID
+and require frequency differences strictly greater than the configured
+separation in Hz. Ranking uses reported frequency without harmonic grouping.
+The center for each rank may change every update. Gaussian width decays
+as `step * (refine_step / step) ** ((u - s) / (1 - s))`. Refiners without
+a distinct center use ordinary proposals. Every proposal competes with
+the receiving chain's current score under the same temperature schedule.
+Rejection preserves its current state. For one or zero updates, all moves
+use the original schedule.
+
+Group sizes must be nonnegative and sum to at most the total number of
+chains. Widths must be in (0,1], with active widths ordered as
+`refine_step <= step <= explore_step`. Start must be in [0,1) and the
+frequency separation must be finite and nonnegative. The example uses
+the defaults for all widths, start and separation.
+
+Mixed runs append three numeric fields to `anneal_trace.csv`.
+`move_kind` codes initialization (0), ordinary (1), chain difference (2),
+wide (3) and refinement (4). `move_sigma` is the Gaussian width as a
+fraction of the full range, including just the 1% jitter for difference
+moves. `center_chain` identifies the donor's previous best for refinement
+and the receiving chain otherwise. The new settings are in `overview.xml`.
+The mixed schedule is experimental. Compare target recovery and noise
+controls at fixed cost before changing production settings.
 
 ### Known sources and pilot searches
 
@@ -347,6 +438,63 @@ templates. Choose widths to cover the observed spread and allow for FFT bin
 rounding, then compare a masked and unmasked run with otherwise identical
 inputs. Pilot results are added to the mask file by the operator before a
 fresh search.
+
+For the Terzan 5 catalog workbook, `tools/ter5_frequency_mask.py` generates
+the mask and an audit CSV. It reads the spin period and full-orbit velocity
+bound from the catalog, so it does not require the orbital phase at the
+observation date. For sources without orbital parameters it uses the median
+bound of the catalog binaries as a starting width. It adds three FFT bins
+and 10% of the starting width for other sources. For A, C and N it uses a
+50% margin, a floor of 0.025 Hz and four physical harmonics, including their
+folded aliases. The `--dm` filter applies to other sources only.
+
+`--tstart-mjd` uses the segment start (UTC MJD) and its duration to estimate
+the FAST topocentric center. If the start is omitted, the script keeps the
+catalog center and adds a conservative allowance for the observer's motion
+instead. Set `PYTHON` to the absolute path of the Python interpreter in
+your environment. Example:
+
+```bash
+"$PYTHON" tools/ter5_frequency_mask.py pulsar_list_Ter5.xlsx \
+  --tstart-mjd 60786.06539045983 --fft-seconds 1284.4762 --dm 238.47 \
+  --output known.txt
+```
+
+Use `--strong-only` for the three bright sources or `--exclude J1748-2446ae`
+to leave a known target available for a recovery test. The script requires
+`openpyxl` and, for the topocentric conversion, `astropy`.
+
+#### Optional search-dependent half widths
+
+Use the original CSV for the **same observation segment and frequency frame**.
+The CSV from the Terzan 5 v1 workflow includes its per-source overrides and
+target omissions. The generic catalog generator above uses different defaults.
+Pass one set of bounds to the generator and to Peasoup. For example, in Bash
+
+```bash
+limits=(--anneal_n_min 0.0001 --anneal_n_max 0.0008 --anneal_a1_min 0.02 --anneal_a1_max 2.5)
+"$PYTHON" tools/ter5_trial_mask.py v1.csv --output trial.txt "${limits[@]}"
+# Include "${limits[@]}" and --frequency_mask_file trial.txt in the same annealed search.
+```
+
+Alternatively use `--bounds-file long.txt` or `--bounds-file command.sh` in
+place of the array. The file must contain a single set of literal numerical
+Peasoup options. No shell code runs. For orbital searches supply both limits
+of n (rad/s) and a1 (light seconds). The standard circular resampler uses
+`s = n_max * a1_max`. For `--anneal_mode acc` or `jerk`, include the corresponding
+Peasoup bounds and `--fft-seconds T` (actual FFT size times sample interval).
+The conservative bound for the endpoint-detrended resampler is
+`s = (max|a| T/2 + max|j| T²/3) / c`, with zero jerk in acc mode.
+
+For center f and physical orbital half width w (zero when unavailable), use
+`max(original half width, w + (f+w)*s + margin)`. The default margin is
+0.002 Hz. The original width remains a floor, including for isolated sources.
+The output CSV records the inputs, shift and final widths. Only masked rows
+go into the text file. Physical harmonic counts stay unchanged unless
+`--trial-harmonics` is supplied to raise I to at least 8 and M, W, E, ae and at
+to at least 2 for the multiscale campaign. Peasoup handles the
+harmonic and subharmonic mapping. Regenerate the file when bounds change.
+The tool uses the Python standard library and does not change Peasoup defaults.
 
 For example, set `FIL` to your filterbank and `DM_FILE` to a file containing
 the single DM. This pilot tests a source expected near 115.4 Hz. Replace

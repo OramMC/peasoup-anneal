@@ -144,6 +144,13 @@ public:
       search_options.append(XML::Element("anneal_final_temperature_ratio",
                                          args.anneal_final_temperature_ratio));
       search_options.append(XML::Element("anneal_cooling_power", args.anneal_cooling_power));
+      search_options.append(XML::Element("anneal_step", args.anneal_step));
+      search_options.append(XML::Element("anneal_explore_chains", args.anneal_explore_chains));
+      search_options.append(XML::Element("anneal_refine_chains", args.anneal_refine_chains));
+      search_options.append(XML::Element("anneal_explore_step", args.anneal_explore_step));
+      search_options.append(XML::Element("anneal_refine_step", args.anneal_refine_step));
+      search_options.append(XML::Element("anneal_refine_start", args.anneal_refine_start));
+      search_options.append(XML::Element("anneal_refine_separation_hz", args.anneal_refine_separation_hz));
       search_options.append(XML::Element("anneal_init", args.anneal_init));
     }
     

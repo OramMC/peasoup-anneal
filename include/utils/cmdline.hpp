@@ -60,6 +60,13 @@ struct CmdLineOptions {
   unsigned long long anneal_seed;
   double anneal_final_temperature_ratio;
   double anneal_cooling_power;
+  double anneal_step;
+  int anneal_explore_chains;
+  int anneal_refine_chains;
+  double anneal_explore_step;
+  double anneal_refine_step;
+  double anneal_refine_start;
+  double anneal_refine_separation_hz;
   std::string anneal_init;
 
 };
@@ -283,6 +290,20 @@ bool read_cmdline_options(CmdLineOptions& args, int argc, char **argv)
       TCLAP::ValueArg<double> arg_anneal_cooling_power("", "anneal_cooling_power",
           "Exponent for cooling progress (>1 delays cooling, default 1)",
           false, 1.0, "double", cmd);
+      TCLAP::ValueArg<double> arg_anneal_step("", "anneal_step",
+          "Ordinary local Gaussian sigma as a fraction of each full parameter range (default 0.05)", false, 0.05, "double", cmd);
+      TCLAP::ValueArg<int> arg_anneal_explore_chains("", "anneal_explore_chains",
+          "Number of wide-step chains at the start of the chain list (default 0)", false, 0, "int", cmd);
+      TCLAP::ValueArg<int> arg_anneal_refine_chains("", "anneal_refine_chains",
+          "Number of peak refinement chains at the end of the chain list (default 0)", false, 0, "int", cmd);
+      TCLAP::ValueArg<double> arg_anneal_explore_step("", "anneal_explore_step",
+          "Wide local sigma as a fraction of range, at least anneal_step (default 0.15)", false, 0.15, "double", cmd);
+      TCLAP::ValueArg<double> arg_anneal_refine_step("", "anneal_refine_step",
+          "Final refinement sigma as a fraction of range, at most anneal_step (default 0.005)", false, 0.005, "double", cmd);
+      TCLAP::ValueArg<double> arg_anneal_refine_start("", "anneal_refine_start",
+          "Start refinement after this fraction of updates in [0,1) (default 0.5)", false, 0.5, "double", cmd);
+      TCLAP::ValueArg<double> arg_anneal_refine_separation_hz("", "anneal_refine_separation_hz",
+          "Minimum separation of ranked refinement centers in Hz (default 0.010)", false, 0.010, "double", cmd);
       TCLAP::ValueArg<std::string> arg_anneal_init("", "anneal_init",
           "Walker initialization: random (default) or stratified",
           false, "random", "string", cmd);
@@ -345,6 +366,13 @@ bool read_cmdline_options(CmdLineOptions& args, int argc, char **argv)
       args.anneal_seed = arg_anneal_seed.getValue();
       args.anneal_final_temperature_ratio = arg_anneal_final_temperature_ratio.getValue();
       args.anneal_cooling_power = arg_anneal_cooling_power.getValue();
+      args.anneal_step = arg_anneal_step.getValue();
+      args.anneal_explore_chains = arg_anneal_explore_chains.getValue();
+      args.anneal_refine_chains = arg_anneal_refine_chains.getValue();
+      args.anneal_explore_step = arg_anneal_explore_step.getValue();
+      args.anneal_refine_step = arg_anneal_refine_step.getValue();
+      args.anneal_refine_start = arg_anneal_refine_start.getValue();
+      args.anneal_refine_separation_hz = arg_anneal_refine_separation_hz.getValue();
       args.anneal_init = arg_anneal_init.getValue();
 
 

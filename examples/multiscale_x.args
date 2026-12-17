@@ -1,0 +1,1 @@
+--anneal_search --anneal_score_only --anneal_mode orbit --anneal_init stratified --anneal_chains 500 --anneal_iterations 399 --anneal_step 0.05 --anneal_explore_chains 100 --anneal_explore_step 0.15 --anneal_refine_chains 0 --anneal_cooling_power 1 --anneal_final_temperature_ratio 0.05

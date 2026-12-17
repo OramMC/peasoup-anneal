@@ -64,7 +64,9 @@ AnnealConfig make_anneal_config(const CmdLineOptions& args) {
            args.anneal_jerk_min, args.anneal_jerk_max},
           args.anneal_chains, args.anneal_iterations, args.anneal_seed,
           args.anneal_final_temperature_ratio, mode, args.anneal_cooling_power,
-          initialization};
+          initialization, args.anneal_step, args.anneal_explore_chains,
+          args.anneal_refine_chains, args.anneal_explore_step, args.anneal_refine_step,
+          args.anneal_refine_start, args.anneal_refine_separation_hz};
 }
 
 struct AnnealStageTiming {
@@ -544,15 +546,17 @@ void run_keplerian_search(int idx,
       trace << "generation,chain_id,proposal_n,proposal_a1,proposal_phi,"
                "proposal_snr,proposal_frequency,proposal_nh,accepted,"
                "current_n,current_a1,current_phi,current_snr,current_frequency,current_nh,"
-               "best_n,best_a1,best_phi,best_snr,best_frequency,best_nh,temperature\n";
+               "best_n,best_a1,best_phi,best_snr,best_frequency,best_nh,temperature";
     else if (config.mode == AnnealMode::Acc)
       trace << "generation,chain_id,proposal_acc,proposal_snr,proposal_frequency,proposal_nh,"
                "accepted,current_acc,current_snr,current_frequency,current_nh,"
-               "best_acc,best_snr,best_frequency,best_nh,temperature\n";
+               "best_acc,best_snr,best_frequency,best_nh,temperature";
     else
       trace << "generation,chain_id,proposal_acc,proposal_jerk,proposal_snr,proposal_frequency,proposal_nh,"
                "accepted,current_acc,current_jerk,current_snr,current_frequency,current_nh,"
-               "best_acc,best_jerk,best_snr,best_frequency,best_nh,temperature\n";
+               "best_acc,best_jerk,best_snr,best_frequency,best_nh,temperature";
+    if (config.mixed()) trace << ",move_kind,move_sigma,center_chain";
+    trace << '\n';
     if (args.anneal_profile_steps) {
       timing << "generation,elapsed_seconds,templates,resample_cuda_seconds,"
                 "fft_cuda_seconds,power_cuda_seconds,normalise_cuda_seconds,"
@@ -643,7 +647,12 @@ void run_keplerian_search(int idx,
             << current_score.nh << ',';
       values(best);
       trace << ',' << best_score.snr << ',' << best_score.frequency << ','
-            << best_score.nh << ',' << temperature << '\n';
+            << best_score.nh << ',' << temperature;
+      if (config.mixed()) {
+        const auto& m = search.move(chain_id);
+        trace << ',' << m.kind << ',' << m.sigma << ',' << m.center;
+      }
+      trace << '\n';
       if (profiler) {
         stage_timings[current_generation].trace_io_wall_seconds +=
             std::chrono::duration<double>(Clock::now() - trace_start).count();

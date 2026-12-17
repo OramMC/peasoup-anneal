@@ -53,7 +53,65 @@ static RunResult run(std::uint64_t seed) {
   return result;
 }
 
+static void mixed_search_test() {
+  AnnealConfig c{{0.001, 0.002, 0.01, 0.05, -50, 50, -1, 1}, 10, 9, 173};
+  c.explore_chains = 2;
+  c.refine_chains = 3;
+  c.refine_start = 0.5;
+  c.step = 0.04;
+  c.explore_step = 0.25;
+  c.refine_step = 0.001;
+  auto reject = [](AnnealConfig bad) {
+    try { AnnealedSearch invalid(bad); } catch (const std::invalid_argument&) { return; }
+    assert(false);
+  };
+  auto bad = c; bad.explore_chains = 8; reject(bad);
+  bad = c; bad.refine_chains = -1; reject(bad);
+  bad = c; bad.step = 0; reject(bad);
+  bad = c; bad.explore_step = 0.01; reject(bad);
+  bad = c; bad.refine_step = 0.06; reject(bad);
+  bad = c; bad.refine_start = 1; reject(bad);
+  bad = c; bad.refine_separation_hz = NAN; reject(bad);
+  for (auto mode : {AnnealMode::Orbit, AnnealMode::Acc, AnnealMode::Jerk}) {
+    c.mode = mode;
+    AnnealedSearch search(c);
+    int calls = 0, fine = 0, wide = 0;
+    const auto chains = search.run([&](const CircularOrbit& p) {
+      const int i = calls++;
+      if (mode == AnnealMode::Orbit) {
+        assert(p.n >= .001 && p.n <= .002 && p.a1 >= .01 && p.a1 <= .05);
+        assert(p.phi >= 0 && p.phi < 6.283185307179587);
+      } else {
+        assert(p.acc >= -50 && p.acc <= 50);
+        assert(p.jerk >= -1 && p.jerk <= 1);
+        if (mode == AnnealMode::Acc) assert(p.jerk == 0);
+      }
+      // The two strongest peaks are too close. Only two centers are distinct.
+      return TemplateScore{100.f - i, i == 0 ? 10.f : i == 1 ? 10.005f : 20.f, 0};
+    }, [&](int g, std::size_t i, const CircularOrbit&, const TemplateScore&, bool,
+           const CircularOrbit&, const TemplateScore&, const CircularOrbit&,
+           const TemplateScore&, double) {
+      const auto& m = search.move(i);
+      if (!g) { assert(m.kind == AnnealMove::Initial); return; }
+      if (g >= 6 && (i == 7 || i == 8)) {
+        ++fine;
+        assert(m.kind == AnnealMove::Refine && m.center == (i == 7 ? 0 : 2));
+        assert(std::abs(m.sigma - .04 * std::pow(.025, (g - 5) / 4.)) < 1e-12);
+      } else if (m.kind == AnnealMove::Explore) {
+        ++wide;
+        assert(g > 1 && i < 2 && m.sigma == .25);
+      } else {
+        assert(m.kind == AnnealMove::Difference || (m.kind == AnnealMove::Local && m.sigma == .04));
+        assert(m.center == i);
+      }
+    });
+    assert(calls == 100 && fine == 8 && wide > 0);
+    for (const auto& chain : chains) assert(chain.best_generation == 0);
+  }
+}
+
 int main() {
+  mixed_search_test();
   // A source at 120 Hz leaks into a four-harmonic spectrum at 40 Hz.
   // With one source harmonic, its physical 240 Hz harmonic is not masked.
   const auto fundamental = make_frequency_mask({{119.9, 120.1, 1}}, 4001, 1.0, 4, 1000.0);
